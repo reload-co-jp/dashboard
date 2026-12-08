@@ -8,9 +8,16 @@
  * Per site in data/sites.json: "ga4" (property ID) and "gsc" ("sc-domain:example.com" or URL prefix).
  * A source with no config is skipped and its JSON left as is. Any API error aborts before writing.
  */
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import type { ArticleMetrics, ByPeriod, Day, Seo, Site } from "../lib/metrics"
+import type {
+  ArticleMetrics,
+  ByPeriod,
+  Day,
+  Seo,
+  Site,
+  SiteSeo,
+} from "../lib/metrics"
 
 type SiteConfig = Site & { ga4?: string; gsc?: string }
 type Compare<T> = { current: T; previous: T }
@@ -264,34 +271,55 @@ const toSeo = (r?: GscRow): Seo =>
       }
     : ZERO_SEO
 
-const fetchSeo = async (site: SiteConfig) => {
+// ponytail: top-200 ranking uses at most 25k rows per request (GSC cap); paginate with startRow if needed
+const GSC_ROWS = 25_000
+
+const fetchSeo = async (site: SiteConfig): Promise<SiteSeo> => {
   const totals = {} as ByPeriod<Seo>
-  const perPeriod = {} as Record<Period, Map<string, Compare<Seo>>>
+  const perDim = {
+    query: {} as Record<Period, Map<string, Compare<Seo>>>,
+    page: {} as Record<Period, Map<string, Compare<Seo>>>,
+  }
   for (const p of PERIODS) {
     const r = ranges(p, GSC_LAG)
-    const [tc, tp, qc, qp] = await Promise.all([
+    const [tc, tp] = await Promise.all([
       gsc(site.gsc!, r.current),
       gsc(site.gsc!, r.previous),
-      gsc(site.gsc!, { ...r.current, dimensions: ["query"], rowLimit: 1000 }),
-      gsc(site.gsc!, { ...r.previous, dimensions: ["query"], rowLimit: 1000 }),
     ])
     totals[p] = { current: toSeo(tc[0]), previous: toSeo(tp[0]) }
-    const prev = new Map(qp.map((row) => [row.keys![0], row]))
-    perPeriod[p] = new Map(
-      qc.map((row) => [
-        row.keys![0],
-        { current: toSeo(row), previous: toSeo(prev.get(row.keys![0])) },
-      ])
-    )
+    for (const dim of ["query", "page"] as const) {
+      const [cur, prev] = await Promise.all(
+        [r.current, r.previous].map((range) =>
+          gsc(site.gsc!, { ...range, dimensions: [dim], rowLimit: GSC_ROWS })
+        )
+      )
+      const prevMap = new Map(prev.map((row) => [row.keys![0], row]))
+      perDim[dim][p] = new Map(
+        cur.map((row) => [
+          row.keys![0],
+          { current: toSeo(row), previous: toSeo(prevMap.get(row.keys![0])) },
+        ])
+      )
+    }
   }
-  // ponytail: picks by impressions (covers both click ranking and Opportunity); widen n if needed
-  const queries = pickTop(
-    perPeriod,
-    ZERO_SEO,
-    (v) => v.current.impressions,
-    50
-  ).map(([query, periods]) => ({ site: site.id, query, periods }))
-  return { totals, queries }
+  const dates = dateList(DAYS, GSC_LAG)
+  const byDate = new Map(
+    (
+      await gsc(site.gsc!, {
+        startDate: dates[0],
+        endDate: dates.at(-1),
+        dimensions: ["date"],
+      })
+    ).map((row) => [row.keys![0], row])
+  )
+  const all = (dim: keyof typeof perDim) =>
+    pickTop(perDim[dim], ZERO_SEO, (v) => v.current.impressions, 200)
+  return {
+    totals,
+    daily: dates.map((date) => ({ date, ...toSeo(byDate.get(date)) })),
+    queries: all("query").map(([query, periods]) => ({ query, periods })),
+    pages: all("page").map(([url, periods]) => ({ url, periods })),
+  }
 }
 
 // --- AdSense ---
@@ -386,21 +414,15 @@ const main = async () => {
   }
 
   if (useGsc) {
-    const seo = await Promise.all(
-      sites
-        .filter((s) => s.gsc)
-        .map(async (s) => [s.id, await fetchSeo(s)] as const)
-    )
-    out.seo = {
-      sites: Object.fromEntries(seo.map(([id, r]) => [id, r.totals])),
-      queries: seo.flatMap(([, r]) => r.queries),
-    }
+    for (const s of sites.filter((s) => s.gsc))
+      out[`seo/${s.id}`] = await fetchSeo(s)
   }
 
   if (adsense) {
     out.revenue = await fetchRevenue(adsense, sites, dates)
   }
 
+  mkdirSync("data/seo", { recursive: true })
   for (const [name, data] of Object.entries(out)) {
     writeFileSync(`data/${name}.json`, JSON.stringify(data) + "\n")
     console.log(`wrote data/${name}.json`)

@@ -23,7 +23,7 @@ UI はビルド時に `data/*.json` を読むだけ。
 | `sites.json`    | 手動           | サイト一覧と API 設定                                        |
 | `traffic.json`  | GA4            | サイト別日次 PV / Users / Sessions / Organic Users（180 日） |
 | `articles.json` | GA4            | 記事別の期間集計（今期間 / 前期間）                          |
-| `seo.json`      | Search Console | サイト別・キーワード別の期間集計                             |
+| `seo/<site>.json` | Search Console | サイト別の期間合計・日次・上位200クエリ・ページ           |
 | `revenue.json`  | AdSense        | サイト別日次収益（JPY）                                      |
 
 初期状態はダミーデータ。

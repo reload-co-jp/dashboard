@@ -35,6 +35,13 @@ export type Article = {
   periods: ByPeriod<ArticleMetrics>
 }
 export type Query = { site: string; query: string; periods: ByPeriod<Seo> }
+/** data/seo/<site>.json */
+export type SiteSeo = {
+  totals: ByPeriod<Seo>
+  daily: (Seo & { date: string })[]
+  queries: { query: string; periods: ByPeriod<Seo> }[]
+  pages: { url: string; periods: ByPeriod<Seo> }[]
+}
 
 const ZERO: Metrics = {
   pv: 0,
