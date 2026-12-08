@@ -211,5 +211,17 @@
     "name": "Black october",
     "url": "https://bo.reload.co.jp/",
     "gsc": "sc-domain:bo.reload.co.jp"
+  },
+  {
+    "id": "shibuya",
+    "name": "shibuya",
+    "url": "https://shibuya.reload.co.jp/",
+    "gsc": "sc-domain:shibuya.reload.co.jp"
+  },
+  {
+    "id": "ikebukuro",
+    "name": "ikebukuro",
+    "url": "https://ikebukuro.reload.co.jp/",
+    "gsc": "sc-domain:ikebukuro.reload.co.jp"
   }
 ]
